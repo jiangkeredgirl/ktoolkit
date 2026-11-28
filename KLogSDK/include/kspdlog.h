@@ -2,7 +2,7 @@
 #ifndef LOG_WRAPPER_H
 #define LOG_WRAPPER_H
 
-#include "../../../../kcommonhpp/kcommon.h"
+#include "kcommon.h"
 
 #include <string>
 #include <atomic>
@@ -25,6 +25,7 @@
 #include "spdlog/sinks/stdout_sinks.h"
 #include "spdlog/common.h"
 #include "SpdLogWrapper.h"
+#include "dumplog.h"
 using namespace spdlog;
 
 
@@ -60,28 +61,51 @@ public:
     /**  */
     inline static std::shared_ptr<spdlog::logger> InitLog(const string& root_log_dir, spdlog::level::level_enum log_level, bool is_async = true)
     {
-        m_default_log_level = log_level;
-        string date = KTime<>::GetDate(KTime<>::GetNowDateTime());
-        string time = KTime<>::GetTime(KTime<>::GetNowDateTime());
-        m_default_log_dir = root_log_dir + "/" + date + "/" + date + "-" + time;
-        KFile::CreateDir(m_default_log_dir);
-        string default_log_path = m_default_log_dir + "/" + GetProcessName() + ".log";
-        // 在模式中包含 %t 来输出线程ID
-        // spdlog::set_pattern("[%Y-%m-%d %H:%M:%S] [%l] [thread %t] %v");
-        // 线程ID固定宽度为6，右对齐，用0填充
-        // spdlog::set_pattern("[%Y-%m-%d %H:%M:%S] [%6t] [%l] %v");
-        const string  log_pattern("%^[%n][%6t][%8l][%Y-%m-%d %H:%M:%S.%e][%s:%!:%#] %v%$");
-        SpdlogInit(log_pattern);
-        //bool is_async = true;
-        bool is_daily = true;
-        std::shared_ptr<spdlog::logger>  default_logger = CreateLogger("default_logger", true, true, is_async, is_daily, false, default_log_path, log_level, log_pattern, [log_pattern](const filename_t& filename, std::FILE* file_stream) {WriteLogHeader("default_logger", filename, file_stream, log_pattern); });
-        //spdlog::set([](const std::string &msg) { spdlog::get("console")->error("*** LOGGER ERROR ***: {}", msg); });
-        //spdlog::get("console")->info("some invalid message to trigger an error {}{}{}{}", 3);
-        spdlog::info( "spdlog初始完成");
-        spdlog::error("spdlog初始完成, 这不是错误，这是测试");
-        LOG_INFO(     "spdlog初始完成");
-        LOG_ERROR(    "spdlog初始完成, 这不是错误，这是测试");
-        return default_logger;
+        cout << "******************************************InitLog******************************************" << endl;
+        cout << "root_log_dir:" << root_log_dir << endl;
+
+        if(!m_default_log_dir.empty())
+        {
+            m_default_logger.reset();
+            spdlog::shutdown();
+            cout << "delete default root log dir:" << m_root_log_dir << endl;
+            KFile::DelDir(m_root_log_dir);
+		}
+
+        SetConsoleCP(CP_UTF8);
+        SetConsoleOutputCP(CP_UTF8);
+        cout << "输出中文测试" << endl;
+
+		m_root_log_dir = root_log_dir;
+		m_default_log_level = log_level;
+		string date = KTime<>::GetDate(KTime<>::GetNowDateTime());
+		string time = KTime<>::GetTime(KTime<>::GetNowDateTime());
+		m_default_log_dir = root_log_dir + "/" + date + "/" + date + "-" + time;
+		KFile::CreateDir(m_default_log_dir);
+		string default_log_path = m_default_log_dir + "/" + GetProcessName() + ".log";
+		// 在模式中包含 %t 来输出线程ID
+		// spdlog::set_pattern("[%Y-%m-%d %H:%M:%S] [%l] [thread %t] %v");
+		// 线程ID固定宽度为6，右对齐，用0填充
+		// spdlog::set_pattern("[%Y-%m-%d %H:%M:%S] [%6t] [%l] %v");
+		const string  log_pattern("%^[%n][%6t][%8l][%Y-%m-%d %H:%M:%S.%e][%s:%!:%#] %v%$");
+		SpdlogInit(log_pattern);
+		//bool is_async = true;
+		bool is_daily = true;
+		std::shared_ptr<spdlog::logger>  default_logger = CreateLogger("default_logger", true, true, is_async, is_daily, false, default_log_path, log_level, log_pattern, [log_pattern](const filename_t& filename, std::FILE* file_stream) {WriteLogHeader("default_logger", filename, file_stream, log_pattern); });
+		// drop_all()/shutdown() 会清空 spdlog 的默认 logger，需重新设置，否则 spdlog::info() 空指针崩溃
+		spdlog::set_default_logger(default_logger);
+		//spdlog::set([](const std::string &msg) { spdlog::get("console")->error("*** LOGGER ERROR ***: {}", msg); });
+		//spdlog::get("console")->info("some invalid message to trigger an error {}{}{}{}", 3);
+		spdlog::info("spdlog初始完成");
+		spdlog::error("spdlog初始完成, 这不是错误，这是测试");
+		LOG_INFO("spdlog初始完成");
+		LOG_ERROR("spdlog初始完成, 这不是错误，这是测试");
+		LOG_INFO("初始化dump log");
+		string dump_log_path = m_default_log_dir + "/crash/";
+		KFile::CreateDir(dump_log_path);
+		GenerateDumpInfo::/*instance().*/Generate(dump_log_path);
+		cout << "******************************************InitLog completed******************************************" << endl;
+		return default_logger;
     }
 
     inline static std::shared_ptr<spdlog::logger>  SwitchLogFile(const std::string& log_sub_folder_name)
@@ -134,6 +158,7 @@ public:
 
 private:
     inline static string m_default_log_dir;
+    inline static string m_root_log_dir;
     inline static spdlog::level::level_enum m_default_log_level = spdlog::level::level_enum::trace;
     inline static std::shared_ptr<spdlog::logger> m_default_logger = KSpdlog::InitLog("./klog", spdlog::level::level_enum::trace, true);
 };
