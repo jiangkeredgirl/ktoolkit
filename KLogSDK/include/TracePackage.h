@@ -1,253 +1,300 @@
-﻿#pragma once
-#include <string>
-#include <map>
-#include <Windows.h>
-using namespace std;
-
+/*****************************************************************//**
+ * \file TracePackage.h
+ * \brief Trace 数据类型、动态库加载和日志接口。
+ * \author jiangke
+ * \date December 2026
+ ***********************************************************************/
+#pragma once
+#ifdef _WIN32
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#else
+#include <dlfcn.h>
+#endif
 #include "traceprinter.h"
 #include "traceloader.h"
 
-#define KLOG_USE_DYNAMIC_DLL    1
+#define KLOG_USE_DYNAMIC_DLL 1
 
 #if KLOG_USE_DYNAMIC_DLL
-#ifdef _WIN64
+#if !defined(_WIN32)
+#define KLOG_DLL_NAME "libkloglib.so"
+#elif defined(_WIN64)
 #ifdef _DEBUG
-#define KLOG_DLL_NAME  "kloglib_x64_Debug.dll"
+#define KLOG_DLL_NAME "kloglib_x64_Debug.dll"
 #else
-#define KLOG_DLL_NAME  "kloglib_x64_Release.dll"
+#define KLOG_DLL_NAME "kloglib_x64_Release.dll"
 #endif
 #else
 #ifdef _DEBUG
-#define KLOG_DLL_NAME  "kloglib_x32_Debug.dll"
+#define KLOG_DLL_NAME "kloglib_x32_Debug.dll"
 #else
-#define KLOG_DLL_NAME  "kloglib_x32_Release.dll"
+#define KLOG_DLL_NAME "kloglib_x32_Release.dll"
 #endif
 #endif
 #endif
 
 namespace KKTracePackage
-{ 
-	class TraceLibrary
-	{
-	private:
-		TraceLibrary()
-		{
-			LoadTraceDll();
-		}
-	public:
-		~TraceLibrary()
-		{
-			FreeTraceDll();
-		}
+{
+class TraceLibrary
+{
+  private:
+    TraceLibrary()
+    {
+        LoadTraceDll();
+    }
 
-	public:
-		static TraceLibrary* instance()
-		{
-			static TraceLibrary _instance;
-			return &_instance;
-		}
+  public:
+    ~TraceLibrary()
+    {
+        FreeTraceDll();
+    }
 
-	private:
-		int LoadTraceDll()
-		{
-			int errorCode = 1;
-			do
-			{
-				if (m_hDll)
-				{
-					break;
-				}
-#if KLOG_USE_DYNAMIC_DLL
-				m_hDll = LoadLibraryA(KLOG_DLL_NAME);
-#endif
-				if (m_hDll == nullptr)
-				{
-					break;
-				}				
-				m_TracePrinterInstance = (kk::TracePrinterInstanceFun)GetProcAddress(m_hDll, "TracePrinterInstance");
-				if (m_TracePrinterInstance == nullptr)
-				{
-					int error = GetLastError();
-					FreeLibrary(m_hDll);
-					m_hDll = nullptr;
-					break;
-				}				
-				m_NewTraceLoader = (kk::NewTraceLoaderFun)GetProcAddress(m_hDll, "NewTraceLoader");
-				if (m_NewTraceLoader == nullptr)
-				{
-					int error = GetLastError();
-					FreeLibrary(m_hDll);
-					m_hDll = nullptr;
-					break;
-				}
-				m_DeleteTraceLoader = (kk::DeleteTraceLoaderFun)GetProcAddress(m_hDll, "DeleteTraceLoader");
-				if (m_DeleteTraceLoader == nullptr)
-				{
-					int error = GetLastError();
-					FreeLibrary(m_hDll);
-					m_hDll = nullptr;
-					break;
-				}
-				errorCode = 1;
-			} while (0);
-			return errorCode;
-		}
-		int FreeTraceDll()
-		{
-			if (m_hDll)
-			{
-				FreeLibrary(m_hDll);
-			}
-			m_hDll = nullptr;
-			m_TracePrinterInstance = nullptr;
-			m_NewTraceLoader = nullptr;
-			m_DeleteTraceLoader = nullptr;
-			return 0;
-		}
-	public:
-		HMODULE m_hDll = nullptr;
-		kk::TracePrinterInstanceFun m_TracePrinterInstance = nullptr;
-		kk::NewTraceLoaderFun m_NewTraceLoader = nullptr;
-		kk::DeleteTraceLoaderFun m_DeleteTraceLoader = nullptr;
-	};
+  public:
+    static TraceLibrary *instance()
+    {
+        static TraceLibrary _instance;
+        return &_instance;
+    }
 
-	class TracePrinter
-	{
-	private:
-		TracePrinter()
-		{
-#if KLOG_USE_DYNAMIC_DLL
-			if (TraceLibrary::instance()->m_TracePrinterInstance)
-			{
-				m_TracePrinter = TraceLibrary::instance()->m_TracePrinterInstance();
-			}
+  private:
+    /// 每个模块按需解析一次导出函数，缺少 DLL 时保持空指针。
+    int LoadTraceDll();
+    int FreeTraceDll();
+
+  public:
+    void *m_hDll = nullptr;
+    kk::TracePrinterInstanceFun m_TracePrinterInstance = nullptr;
+    kk::NewTraceLoaderFun m_NewTraceLoader = nullptr;
+    kk::DeleteTraceLoaderFun m_DeleteTraceLoader = nullptr;
+};
+
+class TracePrinter
+{
+  private:
+    TracePrinter()
+    {
+        if (TraceLibrary::instance()->m_TracePrinterInstance)
+        {
+            m_TracePrinter = TraceLibrary::instance()->m_TracePrinterInstance();
+        }
+    }
+
+  public:
+    static TracePrinter *instance()
+    {
+        static TracePrinter _instance;
+        return &_instance;
+    }
+    template <typename... Args>
+    int TraceOutLog(bool is_track, int level, const string &label, const string &module_name,
+                    const string &file_name, const string &func_name, int line, const char *log_format,
+                    Args... args)
+    {
+        if (m_TracePrinter)
+        {
+            m_TracePrinter->TraceOutLog(is_track, level, label, module_name, file_name, func_name, line,
+                                        log_format, args...);
+        }
+        return 0;
+    }
+
+    virtual int WaitTraceThreadEnd()
+    {
+        if (m_TracePrinter)
+        {
+            m_TracePrinter->WaitTraceThreadEnd();
+        }
+        return 0;
+    }
+
+    virtual int CreateKlogConsole()
+    {
+        if (m_TracePrinter)
+        {
+            m_TracePrinter->CreateKlogConsole();
+        }
+        return 0;
+    }
+
+    virtual int SetKlogConsoleUTF8()
+    {
+        if (m_TracePrinter)
+        {
+            m_TracePrinter->SetKlogConsoleUTF8();
+        }
+        return 0;
+    }
+
+    virtual int GenerateDumpInfo()
+    {
+        if (m_TracePrinter)
+        {
+            m_TracePrinter->GenerateDumpInfo();
+        }
+        return 0;
+    }
+
+  public:
+    static string GetModuleName()
+    {
+        return kk::TracePrinter::GetModuleName();
+    }
+
+  public:
+    static string GetFileName(const string &path_name)
+    {
+        string file_name(path_name);
+        string::size_type pos = file_name.find_last_of("\\/");
+        if (pos != string::npos)
+        {
+            file_name = file_name.substr(pos + 1);
+        }
+        return file_name;
+    }
+
+  private:
+    kk::TracePrinter *m_TracePrinter = nullptr;
+};
+
+class TraceLoader
+{
+  public:
+    template <typename... Args>
+    TraceLoader(bool is_track, int level, const string &label, const string &module_name,
+                const string &file_name, const string &func_name, int line, const char *log_format,
+                Args... args)
+    {
+        if (TraceLibrary::instance()->m_NewTraceLoader)
+        {
+            m_TraceLoader = TraceLibrary::instance()->m_NewTraceLoader(
+                is_track, level, label, module_name, file_name, func_name, line, log_format, args...);
+        }
+    }
+    ~TraceLoader()
+    {
+        if (m_TraceLoader)
+        {
+            if (TraceLibrary::instance()->m_DeleteTraceLoader)
+            {
+                TraceLibrary::instance()->m_DeleteTraceLoader(m_TraceLoader);
+            }
+
+            m_TraceLoader = nullptr;
+        }
+    }
+    stringstream &trace_stream()
+    {
+        static thread_local stringstream ss;
+        if (m_TraceLoader)
+        {
+            return m_TraceLoader->trace_stream();
+        }
+        ss.clear();
+        ss.str("");
+        return ss;
+    }
+
+  private:
+    kk::TraceLoader *m_TraceLoader = nullptr;
+};
+}
+
+/// 从当前模块的地址定位模块名，保留原有 DLL 日志归属。
+inline std::string kk::TracePrinter::GetModuleName()
+{
+#ifdef _WIN32
+    MEMORY_BASIC_INFORMATION mbi{};
+    if (!::VirtualQuery(reinterpret_cast<const void *>(&GetModuleName), &mbi, sizeof(mbi)))
+        return {};
+    char module_name[MAX_PATH] = {0};
+    const auto size = GetModuleFileNameA(static_cast<HMODULE>(mbi.AllocationBase), module_name, MAX_PATH);
+    return GetFileName(std::string(module_name, size));
 #else
-			m_TracePrinter = kk::TracePrinterInstance();
+    Dl_info info{};
+    if (dladdr(reinterpret_cast<void *>(&TracePrinter::GetModuleName), &info) && info.dli_fname)
+    {
+        return GetFileName(info.dli_fname);
+    }
+    return string();
 #endif
-		}
+}
 
-	public:
-		static TracePrinter* instance()
-		{
-			static TracePrinter _instance;
-			return &_instance;
-		}
-		template <typename... Args>
-		int TraceOutLog(bool is_track, int level, const string& label, const string& module_name, const string& file_name, const string& func_name, int line, const char* log_format, Args... args)
-		{
-			if (m_TracePrinter)
-			{
-				m_TracePrinter->TraceOutLog(is_track, level, label, module_name, file_name, func_name, line, log_format, args...);
-			}
-			return 0;
-		}
-
-		virtual int WaitTraceThreadEnd()
-		{
-			if (m_TracePrinter)
-			{
-				m_TracePrinter->WaitTraceThreadEnd();
-			}
-			return 0;
-		}
-
-		virtual int CreateKlogConsole()
-		{
-			if (m_TracePrinter)
-			{
-				m_TracePrinter->CreateKlogConsole();
-			}
-			return 0;
-		}
-
-		virtual int SetKlogConsoleUTF8()
-		{
-			if (m_TracePrinter)
-			{
-				m_TracePrinter->SetKlogConsoleUTF8();
-			}
-			return 0;
-		}
-
-		virtual int GenerateDumpInfo()
-		{
-			if (m_TracePrinter)
-			{
-				m_TracePrinter->GenerateDumpInfo();
-			}
-			return 0;
-		}
-
-	public:
-		static string GetModuleName()
-		{
-			char module_name[100] = { 0 };
-			GetModuleFileNameA(GetSelfModuleHandle(), module_name, 100);
-			return GetFileName(module_name);
-		}
-	public:
-		static string GetFileName(const string& path_name)
-		{
-			string file_name(path_name);
-			string::size_type pos = file_name.find_last_of("\\/");
-			if (pos != string::npos)
-			{
-				file_name = file_name.substr(pos + 1);
-			}
-			return file_name;
-		}
-	private:
-		static HMODULE GetSelfModuleHandle()
-		{
-			MEMORY_BASIC_INFORMATION mbi;
-			return ((::VirtualQuery(GetSelfModuleHandle, &mbi, sizeof(mbi)) != 0) ? (HMODULE)mbi.AllocationBase : NULL);
-		}
-	private:
-		kk::TracePrinter* m_TracePrinter = nullptr;		
-	};
-
-	class TraceLoader
-	{
-	public:
-		template <typename... Args>
-		TraceLoader(bool is_track, int level, const string& label, const string& module_name, const string& file_name, const string& func_name, int line, const char* log_format, Args... args)
-		{
-#if KLOG_USE_DYNAMIC_DLL
-			if (TraceLibrary::instance()->m_NewTraceLoader)
-			{
-				m_TraceLoader = TraceLibrary::instance()->m_NewTraceLoader(is_track, level, label, module_name, file_name, func_name, line, log_format, args...);
-			}
+/// 仅成功解析全部接口时保留模块，避免使用已卸载代码的地址。
+inline int KKTracePackage::TraceLibrary::LoadTraceDll()
+{
+    if (m_hDll)
+        return 1;
+#ifdef _WIN32
+    m_hDll = ::LoadLibraryA(KLOG_DLL_NAME);
+    auto resolve = [this](const char *name) { return ::GetProcAddress(static_cast<HMODULE>(m_hDll), name); };
 #else
-			m_TraceLoader = kk::NewTraceLoader(is_track, level, label, module_name, file_name, func_name, line, log_format, args...);
+    m_hDll = dlopen(KLOG_DLL_NAME, RTLD_NOW);
+    auto resolve = [this](const char *name) { return dlsym(m_hDll, name); };
 #endif
-		}
-		~TraceLoader()
-		{
-			if (m_TraceLoader)
-			{
-#if KLOG_USE_DYNAMIC_DLL
-				if (TraceLibrary::instance()->m_DeleteTraceLoader)
-				{
-					TraceLibrary::instance()->m_DeleteTraceLoader(m_TraceLoader);
-				}
-#else
-				kk::DeleteTraceLoader(m_TraceLoader);
-#endif
-				m_TraceLoader = nullptr;
-			}
-		}
-		stringstream& trace_stream()
-		{
-			static stringstream ss;
-			if (m_TraceLoader)
-			{
-				return m_TraceLoader->trace_stream();
-			}
-			ss.str("");
-			return ss;
-		}
+    if (!m_hDll)
+        return 0;
+    m_TracePrinterInstance = reinterpret_cast<kk::TracePrinterInstanceFun>(resolve("TracePrinterInstance"));
+    m_NewTraceLoader = reinterpret_cast<kk::NewTraceLoaderFun>(resolve("NewTraceLoader"));
+    m_DeleteTraceLoader = reinterpret_cast<kk::DeleteTraceLoaderFun>(resolve("DeleteTraceLoader"));
+    if (!m_TracePrinterInstance || !m_NewTraceLoader || !m_DeleteTraceLoader)
+        return FreeTraceDll();
+    return 1;
+}
 
-	private:
-		kk::TraceLoader* m_TraceLoader = nullptr;
-	};
+/// 先卸载模块，再清空缓存的入口指针。
+inline int KKTracePackage::TraceLibrary::FreeTraceDll()
+{
+    if (m_hDll)
+    {
+#ifdef _WIN32
+        ::FreeLibrary(static_cast<HMODULE>(m_hDll));
+#else
+        dlclose(m_hDll);
+#endif
+    }
+    m_hDll = nullptr;
+    m_TracePrinterInstance = nullptr;
+    m_NewTraceLoader = nullptr;
+    m_DeleteTraceLoader = nullptr;
+    return 0;
+}
+
+namespace kk
+{
+#ifdef KLOGLIB_EXPORTS
+extern "C"
+{
+    KLOGLIB_API TracePrinter *TracePrinterInstance();
+    KLOGLIB_API TraceLoader *NewTraceLoader(bool, int, const string &, const string &, const string &,
+                                            const string &, int, const char *, ...);
+    KLOGLIB_API void DeleteTraceLoader(TraceLoader *);
+}
+#else
+/// 旧工厂函数同样经运行时入口调用，消费端不引用 __imp_ 符号。
+inline TracePrinter *TracePrinterInstance()
+{
+    auto create = KKTracePackage::TraceLibrary::instance()->m_TracePrinterInstance;
+    return create ? create() : nullptr;
+}
+template <class... Args>
+inline TraceLoader *NewTraceLoader(bool track, int level, const string &label, const string &module,
+                                   const string &file, const string &function, int line, const char *format,
+                                   Args... args)
+{
+    auto create = KKTracePackage::TraceLibrary::instance()->m_NewTraceLoader;
+    return create ? create(track, level, label, module, file, function, line, format, args...) : nullptr;
+}
+inline void DeleteTraceLoader(TraceLoader *loader)
+{
+    auto destroy = KKTracePackage::TraceLibrary::instance()->m_DeleteTraceLoader;
+    if (destroy && loader)
+        destroy(loader);
+}
+#endif
 }

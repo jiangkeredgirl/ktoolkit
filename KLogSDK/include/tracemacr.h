@@ -1,10 +1,45 @@
-﻿#pragma once
+/*****************************************************************//**
+ * \file tracemacr.h
+ * \brief Trace 宏定义。实际输出日志使用 kloglib.h。
+ * \author jiangke
+ * \date December 2026
+ ***********************************************************************/
+#pragma once
 #include "klogcustomsetting.h"
-#include "tracepackage.h"
+#include <cassert>
+#include <sstream>
 
+// 定义一些常用的trace宏
+// c风格char类型 编译期可以去掉trace代码
+#define KlogError(log_format, ...)          Trace(TRACE_ERROR,          log_format, ##__VA_ARGS__)
+#define KlogWarn(log_format, ...)           Trace(TRACE_WARNING,        log_format, ##__VA_ARGS__)
+#define KlogOK(log_format, ...)             Trace(TRACE_OK,             log_format, ##__VA_ARGS__)
+#define KlogNotice(log_format, ...)         Trace(TRACE_NOTICE,         log_format, ##__VA_ARGS__)
+#define KlogInfo(log_format, ...)           Trace(TRACE_INFO,           log_format, ##__VA_ARGS__)
+#define KlogDebug(log_format, ...)          Trace(TRACE_DEBUG,          log_format, ##__VA_ARGS__)
+#define KlogTemp(log_format, ...)           Trace(TRACE_TEMP,           log_format, ##__VA_ARGS__)
 
-#define KKASSERT  _ASSERT
-#define KKVERIFY(x, r) if (!(x)){TraceError((#x));return r;}
+// c++风格char类型 编译期不可以去掉trace代码
+#define KlogErrorCout                       TraceCout(TRACE_ERROR     )
+#define KlogWarnCout                        TraceCout(TRACE_WARNING   )
+#define KlogOKCout                          TraceCout(TRACE_OK        )
+#define KlogNoticeCout                      TraceCout(TRACE_NOTICE    )
+#define KlogInfoCout                        TraceCout(TRACE_INFO      )
+#define KlogDebugCout                       TraceCout(TRACE_DEBUG     )
+#define KlogTempCout                        TraceCout(TRACE_TEMP      )
+
+//c 风格char类型 函数进入退出trace
+#define KlogTrack(log_format, ...)          TraceTrack(TRACE_TRACk,  log_format, ##__VA_ARGS__)
+//c++ 风格char类型 函数进入退出trace
+#define KlogTrackCout                       TraceTrackCout(TRACE_TRACk)
+
+#define KlogWaitAsyncEnd                    TraceWaitAsyncEnd
+#define KlogCreateStdout                    TraceCreateStdout
+#define KlogSetStdoutUTF8                   TraceSetStdoutUTF8
+#define KlogGenerateDump                    TraceGenerateDump
+
+#define KKASSERT assert
+#define KKVERIFY(x, r) if (!(x)){KlogError("%s", #x);return r;}
 
 
 #if TRACE_OUT
@@ -33,7 +68,7 @@
 #define TraceGenerateDump                            KKTracePackage::TracePrinter::instance()->GenerateDumpInfo()
 
 
-/// replace between of printf and trace 
+/// replace between of printf and trace
 #define PRINTF_TO_KLOG         0                     ///< print function convert to klog function
 #define KLOG_TO_PRINTF         0                     ///< klog function convert to print function
 

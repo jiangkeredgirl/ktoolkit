@@ -1,33 +1,25 @@
-﻿#pragma once
-
-#ifdef KLOGLIB_EXPORTS
-#define KLOGLIB_API __declspec(dllexport)
-#else
-#define KLOGLIB_API __declspec(dllimport)
-#endif
-
-#include <string>
+/*****************************************************************//**
+ * \file traceloader.h
+ * \brief 平台无关的流式日志接口。动态工厂由 TracePackage.h 提供。
+ * \author jiangke
+ * \date December 2026
+ ***********************************************************************/
+#pragma once
 #include <sstream>
-using namespace std;
+#include <string>
 
 namespace kk
 {
-	class TraceLoader
-	{
-	public:
-		virtual stringstream& trace_stream() = 0;
-	};
+using std::string;
+using std::stringstream;
+class TraceLoader
+{
+  public:
+    virtual stringstream &trace_stream() = 0;
+};
 
-
-#ifdef __cplusplus
-	extern "C" {
-#endif
-		KLOGLIB_API TraceLoader* NewTraceLoader(bool is_track, int level, const string& label, const string& module_name, const string& file_name, const string& func_name, int line, const char* log_format, ...);
-		KLOGLIB_API void DeleteTraceLoader(TraceLoader* loader);
-#ifdef __cplusplus
-	}
-#endif
-
-	typedef TraceLoader* (*NewTraceLoaderFun)(bool is_track, int level, const string& label, const string& module_name, const string& file_name, const string& func_name, int line, const char* log_format, ...);
-	typedef void (*DeleteTraceLoaderFun)(TraceLoader* loader);
+typedef TraceLoader *(*NewTraceLoaderFun)(bool is_track, int level, const string &label,
+                                          const string &module_name, const string &file_name,
+                                          const string &func_name, int line, const char *log_format, ...);
+typedef void (*DeleteTraceLoaderFun)(TraceLoader *loader);
 }
