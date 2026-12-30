@@ -141,12 +141,17 @@ class KSpdlog
 
   public:
 #ifdef _WIN32
-    /** \brief GUI 程序创建控制台后绑定当前屏幕缓冲区，保留重定向的标准流。
-     *  \return 成功返回零，失败返回 Win32 错误码。
+    /// \brief 只有调用方刚创建的独立控制台允许修改字体和输出代码页。
+    enum class ConsoleMode { Existing, NewlyAllocated };
+
+    /** \brief 绑定当前屏幕缓冲区，保留重定向的标准流。
+     *  \param mode 默认保留现有终端设置。AllocConsole 成功后可指定 NewlyAllocated。
+     *  \return 绑定成功返回零，失败返回 Win32 错误码。字体设置失败仅记录警告。
      */
-    static DWORD BindConsole()
+    static DWORD BindConsole(ConsoleMode mode = ConsoleMode::Existing)
     {
-        const auto result = klog_detail::call(Cmd::BindConsole);
+        const auto result = klog_detail::call(mode == ConsoleMode::NewlyAllocated ? Cmd::BindNewConsole
+                                                                                : Cmd::BindConsole);
         return result < 0 ? ERROR_GEN_FAILURE : static_cast<DWORD>(result);
     }
 #endif

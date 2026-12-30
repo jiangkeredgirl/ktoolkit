@@ -232,10 +232,25 @@ int consoleColors()
     klog_detail::Resource screen(CreateFileW(L"CONOUT$", GENERIC_READ | GENERIC_WRITE,
         FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING, 0, nullptr));
     CHECK(screen.h != INVALID_HANDLE_VALUE);
+    const auto window = GetConsoleWindow();
+    wchar_t className[64]{};
+    const bool classic = window && GetClassNameW(window, className, 64) &&
+                         lstrcmpW(className, L"ConsoleWindowClass") == 0;
+    if (classic)
+        CHECK(SetConsoleOutputCP(437));
+    const UINT originalCP = GetConsoleOutputCP();
+    CHECK(Log::BindConsole() == 0 && GetConsoleOutputCP() == originalCP);
+    CHECK(Log::BindConsole(Log::ConsoleMode::NewlyAllocated) == 0);
+    CHECK(GetConsoleOutputCP() == (classic ? CP_UTF8 : originalCP));
+    CONSOLE_FONT_INFOEX configured{}, rebound{};
+    configured.cbSize = rebound.cbSize = sizeof(configured);
+    CHECK(GetCurrentConsoleFontEx(screen.h, FALSE, &configured));
+    CHECK(Log::BindConsole() == 0);
+    CHECK(GetCurrentConsoleFontEx(screen.h, FALSE, &rebound));
+    CHECK(lstrcmpW(configured.FaceName, rebound.FaceName) == 0 &&
+          configured.dwFontSize.Y == rebound.dwFontSize.Y && configured.FontWeight == rebound.FontWeight);
     CONSOLE_SCREEN_BUFFER_INFO before{}, after{};
     CHECK(GetConsoleScreenBufferInfo(screen.h, &before));
-    CHECK(Log::BindConsole() == 0);
-    CHECK(Log::BindConsole() == 0);
     LOG_TRACE("colorTrace");
     LOG_DEBUG("colorDebug");
     LOG_INFO("colorInfo");

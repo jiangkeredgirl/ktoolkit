@@ -56,7 +56,8 @@ int main()
 | `KSpdlog::InitLog(root, level, async)` | 主动创建下一代，切换输出并清理上一代。相同根目录也会换代。返回空指针表示未能完成配置 |
 | `KSpdlog::SwitchLogFile(name)` | 在当前代下创建单层会话目录并切换，保留本代其他文件 |
 | `KSpdlog::FlushLog()` | 等待之前的日志完成写入并刷新到操作系统，保留已有日志器 |
-| `KSpdlog::BindConsole()` | Windows GUI 程序在创建控制台后调用。返回 0 表示成功，重复绑定只替换屏幕句柄，保留标准输出重定向 |
+| `KSpdlog::BindConsole()` | 绑定已有 Windows 控制台，保留字体、输出代码页和标准输出重定向。返回 0 表示成功，重复绑定不会重复输出 |
+| `KSpdlog::BindConsole(KSpdlog::ConsoleMode::NewlyAllocated)` | 仅在调用方成功执行 `AllocConsole()` 后使用。KLog 为新建的传统控制台设置 UTF-8 输出和按 DPI 缩放的 Cascadia Mono 12 磅。Windows Terminal 等伪控制台仍由宿主管理字体。字体设置失败时保留日志输出并记录警告 |
 | `GetInstanceId()`、`GetInitCount()`、`GetGeneration()` | 分别返回当前代的唯一编号、运行时初始化次数和当前代号 |
 | `GetLogRootDir()`、`GetInstanceLogDir()`、`GetCurrentLogDir()`、`GetCurrentLogFile()` | 返回 UTF-8 根目录、实例目录、当前输出目录和实际文件路径 |
 | `SetLogLevel(level)` | 改变进程共享的日志等级。返回的 logger 是模块内的转发器，不跨 DLL 传递 |

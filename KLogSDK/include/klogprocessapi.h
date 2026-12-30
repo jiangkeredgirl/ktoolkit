@@ -30,7 +30,8 @@ enum class Command : uint32_t
     Level,
     SetLevel,
     Shutdown,
-    BindConsole
+    BindConsole,
+    BindNewConsole
 };
 /** \brief ABI v1。调用者提供缓冲区，所有字符串为 UTF-8，不跨 CRT 传递对象或异常。 */
 struct Api

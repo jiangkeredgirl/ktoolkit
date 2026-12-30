@@ -133,12 +133,35 @@ class Output final : public spdlog::sinks::base_sink<std::mutex>
 };
 
 #ifdef _WIN32
-/** \brief 所有模块共用一把锁完成设色、Unicode 输出和颜色恢复，不改变控制台代码页。 */
+/** \brief 所有模块共用一把锁完成终端绑定、字体设置、Unicode 输出和颜色恢复。 */
 class Console final : public spdlog::sinks::base_sink<std::mutex>
 {
     HANDLE screen = nullptr;
     HANDLE redirected = nullptr;
     std::unique_ptr<Resource> owned;
+
+    /** \brief 仅为新建的传统控制台设置 Windows Terminal 默认字体，伪控制台由宿主管理。
+     *  \return 成功或无需设置时返回零，失败返回 Win32 错误码。
+     */
+    DWORD configureFont() const
+    {
+        const HWND window = GetConsoleWindow();
+        wchar_t className[64]{};
+        if (!window || !GetClassNameW(window, className, 64) || lstrcmpW(className, L"ConsoleWindowClass") != 0)
+            return ERROR_SUCCESS;
+
+        // 中文代码页会让传统控制台把 Cascadia Mono 替换成新宋体。
+        const UINT dpi = GetDpiForWindow(window);
+        CONSOLE_FONT_INFOEX font{};
+        font.cbSize = sizeof(font);
+        font.dwFontSize.Y = static_cast<SHORT>(MulDiv(12, dpi ? dpi : 96, 72));
+        font.FontFamily = FF_MODERN | TMPF_TRUETYPE | TMPF_VECTOR;
+        font.FontWeight = FW_NORMAL;
+        wcscpy_s(font.FaceName, L"Cascadia Mono");
+        if (!SetConsoleOutputCP(CP_UTF8) || !SetCurrentConsoleFontEx(screen, FALSE, &font))
+            return GetLastError();
+        return ERROR_SUCCESS;
+    }
 
     void sink_it_(const spdlog::details::log_msg &msg) override
     {
@@ -187,7 +210,7 @@ class Console final : public spdlog::sinks::base_sink<std::mutex>
             redirected = output;
     }
     /// \brief GUI 的 AllocConsole 晚于日志自动初始化。只替换屏幕句柄，不追加输出通道。
-    DWORD bind()
+    DWORD bind(bool newlyAllocated, DWORD &fontError)
     {
         std::lock_guard<std::mutex> guard(mutex_);
         auto handle = CreateFileW(L"CONOUT$", GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE,
@@ -196,6 +219,7 @@ class Console final : public spdlog::sinks::base_sink<std::mutex>
             return GetLastError();
         owned = std::make_unique<Resource>(handle);
         screen = handle;
+        fontError = newlyAllocated ? configureFont() : ERROR_SUCCESS;
         return ERROR_SUCCESS;
     }
 };
@@ -407,7 +431,14 @@ class Runtime
             return 0;
 #ifdef _WIN32
         case Command::BindConsole:
-            return console->bind();
+        case Command::BindNewConsole:
+        {
+            DWORD fontError = ERROR_SUCCESS;
+            const DWORD result = console->bind(op == Command::BindNewConsole, fontError);
+            if (fontError)
+                channels.begin()->second.writer->warn("KLog cannot set console font, Win32 error {}", fontError);
+            return result;
+        }
 #endif
         case Command::Switch:
             configure(arg, threshold, asynchronous, true);
