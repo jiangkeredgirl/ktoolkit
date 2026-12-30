@@ -6,6 +6,10 @@
  *******************************************************************/
 #include "klogspd.h"
 #include <atomic>
+#include <chrono>
+#include <future>
+#include <memory>
+#include <system_error>
 #include <thread>
 #include <vector>
 #include <iostream>
@@ -34,6 +38,29 @@ static std::string readFile(const fs::path &file)
 {
     std::ifstream input(file, std::ios::binary);
     return {std::istreambuf_iterator<char>(input), {}};
+}
+/** \brief Windows 标记删除后，其他共享句柄可能暂时阻止查询或延迟目录消失。
+ *  \param path 已请求删除的旧日志路径。
+ *  \return 仅在明确确认路径不存在时返回 true，拒绝访问不能作为删除成功的依据。
+ */
+static bool waitForRemoval(const fs::path &path)
+{
+    using namespace std::chrono;
+    const auto deadline = steady_clock::now() + seconds(1);
+    std::error_code ec;
+    for (;;)
+    {
+        if (!fs::exists(path, ec) && !ec)
+            return true;
+        if ((ec && ec.value() != ERROR_ACCESS_DENIED && ec.value() != ERROR_SHARING_VIOLATION &&
+             ec.value() != ERROR_DELETE_PENDING) || steady_clock::now() >= deadline)
+        {
+            std::cerr << "KLog removal check failed: " << path.u8string() << " ("
+                      << (ec ? ec.message() : "still exists") << ")\n";
+            return false;
+        }
+        std::this_thread::sleep_for(milliseconds(5));
+    }
 }
 /// \brief 目录来源、句柄身份、嵌套实例、删除失败与回滚验证。
 int directories(const fs::path &work)
@@ -74,8 +101,15 @@ int directories(const fs::path &work)
     CHECK(Log::SwitchLogFile("session"));
     CHECK(fs::exists(fs::u8path(Log::GetCurrentLogFile())));
     CHECK(fs::exists(stale));
+    // 模拟索引服务以共享删除方式持有旧目录，最后一个句柄关闭前删除可能尚未完成。
+    auto held = std::make_unique<klog_detail::LockedPath>(first, false, true);
     CHECK(reset(root, false));
-    CHECK(!fs::exists(first) && fs::exists(instance()) && readFile(sentinel) == "preserve");
+    auto release = std::async(std::launch::async, [held = std::move(held)]() mutable {
+        std::this_thread::sleep_for(std::chrono::milliseconds(50));
+        held.reset();
+    });
+    CHECK(waitForRemoval(first) && fs::exists(instance()) && readFile(sentinel) == "preserve");
+    release.get();
     first = instance();
     auto peer = klog_detail::Directory::create(root.u8string(), "peer", {});
     CHECK(!reset(peer.path / "child"));
@@ -216,7 +250,7 @@ int threads(const fs::path &work)
     for (int i = 0; i < 100 && ok; i++)
     {
         auto old = instance();
-        ok = Log::SwitchLogFile("session") && reset(work) && !fs::exists(old);
+        ok = Log::SwitchLogFile("session") && reset(work) && waitForRemoval(old);
     }
     stop = true;
     for (auto &thread : threads)
@@ -313,7 +347,7 @@ int main(int argc, char **argv)
     if (mode == "child")
     {
         auto old = instance();
-        CHECK(reset("./klog") && !fs::exists(old));
+        CHECK(reset("./klog") && waitForRemoval(old));
         std::ofstream(instance() / "sentinel") << Log::GetInstanceId();
         LOG_INFO("child finished");
         return 0;
@@ -360,7 +394,7 @@ int main(int argc, char **argv)
         CHECK(readFile(fs::u8path(Log::GetCurrentLogDir()) / dllFile.filename()).find("session marker") != std::string::npos);
         CHECK(readFile(dllFile).find("session marker") == std::string::npos);
         CHECK(fn(1, path.u8string().c_str()) == 2);
-        CHECK(!fs::exists(exeFile) && !fs::exists(dllFile));
+        CHECK(waitForRemoval(exeFile) && waitForRemoval(dllFile));
         CHECK(fn(0, "queued before unload") == 2);
         CHECK(FreeLibrary(m));
         CHECK(!GetModuleHandleW(L"KLogPlugin.dll") && Log::GetGeneration() == 2);
