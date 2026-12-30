@@ -2,7 +2,7 @@
 
 使用方只需要配置对应的包含目录并包含入口头文件。无需编译工具包的 .cpp，无需链接 KLogSupport、kloglib 或 LibNetwork 的 .lib，也无需调用 add_subdirectory。保留包内头文件目录结构及内置的 spdlog 目录。
 
-| 功能 | 包含目录（相对于 global/ktoolkit） | 入口 |
+| 功能 | 包含目录（相对于 ktoolkit 根目录） | 入口 |
 | --- | --- | --- |
 | 通用工具 | kcommonhpp | `kcommon.h` 或具体功能头 |
 | Windows 模块、管道、进程、权限 | kcommonhpp | `kcommonfunction_win.h` |
@@ -101,16 +101,20 @@ KLog 在进程内持有原目录句柄，不写归属标记文件。新根目录
 
 主动换代会清除旧实例内的日志、会话子目录、转储和其他普通文件。请勿把业务数据放进实例目录。公共根目录、日期目录、其他进程及历史实例不属于清理范围。旧目录清理失败不会回退已经成功切换的新日志。
 
-## 可选验证
+## 独立构建和测试
 
-从仓库根目录运行。Qt Widgets 和 SerialPort 仅用于 qstandard.h 的独立编译检查。
+从包含本文件的 ktoolkit 根目录运行。需要 CMake 3.24 或更高版本和支持 C++20 的编译器。常规头文件和日志测试使用 C++17，只有 `Coroutine.h` 的检查使用 C++20。以下命令适用于 Windows 和 Visual Studio 2022 x64。
 
 ```powershell
-cmake -S global/ktoolkit -B build/verify/kt-headeronly-vs -G "Visual Studio 17 2022" -A x64 -DKTOOLKIT_CHECK_HEADERS=ON -DCMAKE_PREFIX_PATH=C:/Qt/6.9.3/msvc2022_64
-cmake --build build/verify/kt-headeronly-vs --config Release
-ctest --test-dir build/verify/kt-headeronly-vs -C Release --output-on-failure
+cmake -S . -B build -G "Visual Studio 17 2022" -A x64 -T host=x64 -DCMAKE_TRY_COMPILE_CONFIGURATION=Release
+cmake --build build --config Release
+ctest --test-dir build -C Release --output-on-failure
 ```
+
+独立配置默认启用 `KTOOLKIT_CHECK_HEADERS`，生成头文件检查目标和测试程序。通过 `add_subdirectory` 引用时默认关闭。工具包本身仍为头文件库，无需生成或链接额外的库文件。
+
+Qt 6 Widgets 和 SerialPort 仅用于检查 `qstandard.h`。独立构建未找到这两个组件时会跳过该头文件并打印提示。要检查全部头文件，可在配置命令中加入 `-DCMAKE_PREFIX_PATH=C:/Qt/6.9.3/msvc2022_64`，路径按本机安装位置调整。
 
 测试工程逐个编译公开头，检查平台依赖、Unicode 宏和 Winsock 包含顺序。KLogCheck 由两个独立的调用方源文件组成，验证多个翻译单元的链接、共享对象、日志输出和缺少厂商 DLL 时的处理。tests 目录中的源文件只供测试使用。
 
-Windows 测试包括 KLogLink（10 个调用单元和 5 个静态库）、KLogDllAuto、KLogDllManual、KLogDllExit（不接入 KLog 的宿主）、KLog_mixed、KLog_threads、KLog_processes 和 KLog_directories。Debug 验证将构建与 CTest 命令中的 Release 改成 Debug。压力测试会在构建目录写入百万条消息，子进程测试会同时启动 10 个进程，需预留足够内存和可用磁盘空间。
+Windows 测试包括 KLogLink（10 个调用单元和 5 个静态库）、KLogDllAuto、KLogDllManual、KLogDllExit（不接入 KLog 的宿主）、KLog_mixed、KLog_threads、KLog_processes、KLog_console 和 KLog_directories。验证 Debug 时只需将构建与 CTest 命令中的 Release 改成 Debug。配置命令中的 `CMAKE_TRY_COMPILE_CONFIGURATION` 仅指定编译器探测所用的配置。压力测试会在构建目录写入百万条消息，子进程测试会同时启动 10 个进程，需预留足够内存和可用磁盘空间。
